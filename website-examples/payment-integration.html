@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thanh Toán Bằng BKC</title>
+    <script src="https://cdn.ethers.io/lib/ethers-5.7.umd.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+        
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        
+        .product {
+            border: 2px solid #e9ecef;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .product-info h3 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+        
+        .product-price {
+            font-size: 1.5em;
+            color: #667eea;
+            font-weight: bold;
+        }
+        
+        .button {
+            background: #667eea;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        
+        .button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+        }
+        
+        .button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .wallet-info {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            text-align: center;
+        }
+        
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛍️ Cửa Hàng Demo - Thanh Toán BKC</h1>
+        
+        <div class="wallet-info">
+            <div id="walletStatus">
+                <button class="button" onclick="connectWallet()">
+                    🦊 Connect MetaMask
+                </button>
+            </div>
+        </div>
+        
+        <div id="statusMessage"></div>
+        
+        <div class="product">
+            <div class="product-info">
+                <h3>📦 Sản Phẩm Demo #1</h3>
+                <p>Mô tả sản phẩm tuyệt vời</p>
+                <div class="product-price">1,000 BKC</div>
+            </div>
+            <button class="button" onclick="buyProduct(1000)" id="buyBtn1" disabled>
+                Mua Ngay
+            </button>
+        </div>
+        
+        <div class="product">
+            <div class="product-info">
+                <h3>🎁 Sản Phẩm Demo #2</h3>
+                <p>Sản phẩm premium</p>
+                <div class="product-price">5,000 BKC</div>
+            </div>
+            <button class="button" onclick="buyProduct(5000)" id="buyBtn2" disabled>
+                Mua Ngay
+            </button>
+        </div>
+        
+        <div class="product">
+            <div class="product-info">
+                <h3>💎 Sản Phẩm Demo #3</h3>
+                <p>VIP Package</p>
+                <div class="product-price">10,000 BKC</div>
+            </div>
+            <button class="button" onclick="buyProduct(10000)" id="buyBtn3" disabled>
+                Mua Ngay
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Cấu hình
+        const BKC_CONTRACT = '0x7418fF4300262A8439C06901824e72a846Ef544c';
+        const MERCHANT_ADDRESS = '0xa6896D17549113365c46F70cAfEc2Eb66d90aD3d'; // Địa chỉ nhận thanh toán
+        
+        // BKC Contract ABI (chỉ cần transfer function)
+        const BKC_ABI = [
+            "function transfer(address to, uint256 amount) returns (bool)",
+            "function balanceOf(address account) view returns (uint256)",
+            "function decimals() view returns (uint8)"
+        ];
+        
+        let provider;
+        let signer;
+        let bkcContract;
+        let userAddress;
+        
+        // Connect wallet
+        async function connectWallet() {
+            try {
+                if (typeof window.ethereum === 'undefined') {
+                    showStatus('❌ Vui lòng cài đặt MetaMask!', 'error');
+                    return;
+                }
+                
+                // Request account access
+                await window.ethereum.request({ method: 'eth_requestAccounts' });
+                
+                // Create provider and signer
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                signer = provider.getSigner();
+                userAddress = await signer.getAddress();
+                
+                // Create contract instance
+                bkcContract = new ethers.Contract(BKC_CONTRACT, BKC_ABI, signer);
+                
+                // Get balance
+                const balance = await bkcContract.balanceOf(userAddress);
+                const decimals = await bkcContract.decimals();
+                const formattedBalance = ethers.utils.formatUnits(balance, decimals);
+                
+                // Update UI
+                document.getElementById('walletStatus').innerHTML = `
+                    <strong>✅ Đã kết nối</strong><br>
+                    Địa chỉ: ${userAddress.slice(0, 6)}...${userAddress.slice(-4)}<br>
+                    Số dư BKC: ${parseFloat(formattedBalance).toLocaleString()} BKC
+                `;
+                
+                // Enable buy buttons
+                document.getElementById('buyBtn1').disabled = false;
+                document.getElementById('buyBtn2').disabled = false;
+                document.getElementById('buyBtn3').disabled = false;
+                
+                showStatus('✅ Kết nối thành công!', 'success');
+                
+            } catch (error) {
+                console.error(error);
+                showStatus('❌ Lỗi kết nối: ' + error.message, 'error');
+            }
+        }
+        
+        // Buy product
+        async function buyProduct(amount) {
+            try {
+                if (!bkcContract) {
+                    showStatus('❌ Vui lòng connect wallet trước!', 'error');
+                    return;
+                }
+                
+                showStatus('🔄 Đang xử lý thanh toán...', 'info');
+                showLoading(true);
+                
+                // Convert amount to Wei (with 18 decimals)
+                const amountInWei = ethers.utils.parseUnits(amount.toString(), 18);
+                
+                // Check balance
+                const balance = await bkcContract.balanceOf(userAddress);
+                if (balance.lt(amountInWei)) {
+                    showStatus('❌ Số dư BKC không đủ!', 'error');
+                    showLoading(false);
+                    return;
+                }
+                
+                // Send transaction
+                const tx = await bkcContract.transfer(MERCHANT_ADDRESS, amountInWei);
+                
+                showStatus(`⏳ Transaction đã gửi! Hash: ${tx.hash.slice(0, 10)}...`, 'info');
+                
+                // Wait for confirmation
+                const receipt = await tx.wait();
+                
+                showLoading(false);
+                
+                if (receipt.status === 1) {
+                    showStatus(`✅ Thanh toán thành công! 
+                        <br>Bạn đã mua sản phẩm với ${amount.toLocaleString()} BKC
+                        <br><a href="https://sepolia.etherscan.io/tx/${tx.hash}" target="_blank">Xem transaction</a>`, 
+                        'success');
+                    
+                    // Refresh balance
+                    setTimeout(() => {
+                        connectWallet();
+                    }, 2000);
+                } else {
+                    showStatus('❌ Transaction thất bại!', 'error');
+                }
+                
+            } catch (error) {
+                console.error(error);
+                showLoading(false);
+                
+                if (error.code === 4001) {
+                    showStatus('❌ Bạn đã từ chối transaction', 'error');
+                } else {
+                    showStatus('❌ Lỗi: ' + error.message, 'error');
+                }
+            }
+        }
+        
+        // Show status message
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('statusMessage');
+            statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
+        }
+        
+        // Show loading spinner
+        function showLoading(show) {
+            const statusDiv = document.getElementById('statusMessage');
+            if (show) {
+                statusDiv.innerHTML += '<div class="loading"><div class="spinner"></div></div>';
+            } else {
+                const loading = statusDiv.querySelector('.loading');
+                if (loading) loading.remove();
+            }
+        }
+        
+        // Listen for account changes
+        if (window.ethereum) {
+            window.ethereum.on('accountsChanged', (accounts) => {
+                if (accounts.length === 0) {
+                    location.reload();
+                } else {
+                    connectWallet();
+                }
+            });
+            
+            window.ethereum.on('chainChanged', () => {
+                location.reload();
+            });
+        }
+    </script>
+</body>
+</html>
